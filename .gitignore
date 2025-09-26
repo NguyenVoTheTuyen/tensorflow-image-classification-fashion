@@ -1,0 +1,6 @@
+*__pycache__
+venv/
+.env
+volumes/
+.DS_Store
+model_fashion_mnist.keras

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Resize ảnh về 28x28</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>🖼️ Resize ảnh về 28x28 pixels</h1>
+
+      <div class="upload-area" id="uploadArea">
+        <p>📤 Kéo thả ảnh vào đây hoặc click để chọn file</p>
+        <button
+          class="upload-btn"
+          onclick="document.getElementById('fileInput').click()"
+        >
+          Chọn ảnh
+        </button>
+        <input type="file" id="fileInput" accept="image/*" />
+      </div>
+
+      <div id="previewSection" class="preview-section hidden">
+        <div class="preview-box">
+          <h3>📷 Ảnh gốc</h3>
+          <img id="originalImage" alt="Ảnh gốc" />
+          <p id="originalSize"></p>
+        </div>
+
+        <div class="preview-box">
+          <h3>🔧 Ảnh đã resize (28x28)</h3>
+          <img id="resizedImage" alt="Ảnh đã resize" />
+          <p>Kích thước: 28 x 28 pixels</p>
+          <button class="download-btn" id="downloadBtn">💾 Tải xuống</button>
+          <div class="info" style="margin-top: 16px">
+            <div id="predictStatus">⏳ Chưa dự đoán</div>
+            <div id="predictResult" class="hidden">
+              <p><strong>Kết quả:</strong> <span id="predClass"></span></p>
+              <p><strong>Độ tin cậy:</strong> <span id="predConf"></span></p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="info">
+        <strong>💡 Lưu ý:</strong> Ảnh sẽ được resize về đúng 28x28 pixels,
+        thích hợp cho machine learning và neural networks. Chất lượng sẽ bị giảm
+        do kích thước rất nhỏ.
+      </div>
+    </div>
+
+    <script>
+      const fileInput = document.getElementById("fileInput");
+      const uploadArea = document.getElementById("uploadArea");
+      const previewSection = document.getElementById("previewSection");
+      const originalImage = document.getElementById("originalImage");
+      const resizedImage = document.getElementById("resizedImage");
+      const originalSize = document.getElementById("originalSize");
+      const downloadBtn = document.getElementById("downloadBtn");
+      const predictStatus = document.getElementById("predictStatus");
+      const predictResult = document.getElementById("predictResult");
+      const predClass = document.getElementById("predClass");
+      const predConf = document.getElementById("predConf");
+
+      let resizedCanvas;
+
+      const API_BASE = "http://localhost:8000"; // điều chỉnh nếu server ở host/port khác
+
+      // Drag and drop functionality
+      uploadArea.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        uploadArea.classList.add("dragover");
+      });
+
+      uploadArea.addEventListener("dragleave", () => {
+        uploadArea.classList.remove("dragover");
+      });
+
+      uploadArea.addEventListener("drop", (e) => {
+        e.preventDefault();
+        uploadArea.classList.remove("dragover");
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+          handleFile(files[0]);
+        }
+      });
+
+      fileInput.addEventListener("change", (e) => {
+        if (e.target.files.length > 0) {
+          handleFile(e.target.files[0]);
+        }
+      });
+
+      function handleFile(file) {
+        if (!file.type.startsWith("image/")) {
+          alert("Vui lòng chọn file ảnh!");
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            // Hiển thị ảnh gốc
+            originalImage.src = e.target.result;
+            originalSize.textContent = `Kích thước gốc: ${img.width} x ${img.height} pixels`;
+
+            // Resize ảnh
+            resizeImage(img);
+
+            // Hiển thị preview section
+            previewSection.classList.remove("hidden");
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function resizeImage(img) {
+        // Tạo canvas để resize
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+
+        // Set kích thước canvas là 28x28
+        canvas.width = 28;
+        canvas.height = 28;
+
+        // Vẽ ảnh lên canvas với kích thước mới
+        ctx.drawImage(img, 0, 0, 28, 28);
+
+        // Lưu canvas để download sau
+        resizedCanvas = canvas;
+
+        // Hiển thị ảnh đã resize
+        resizedImage.src = canvas.toDataURL();
+
+        // Gọi dự đoán ngay sau khi resize
+        autoPredictFromCanvas();
+      }
+
+      downloadBtn.addEventListener("click", () => {
+        if (resizedCanvas) {
+          const link = document.createElement("a");
+          link.download = "image_28x28.png";
+          link.href = resizedCanvas.toDataURL();
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+      });
+
+      function autoPredictFromCanvas() {
+        if (!resizedCanvas) return;
+
+        predictStatus.textContent = "🔍 Đang dự đoán...";
+        predictResult.classList.add("hidden");
+
+        resizedCanvas.toBlob(async (blob) => {
+          try {
+            const formData = new FormData();
+            formData.append("file", blob, "image_28x28.png");
+
+            const res = await fetch(`${API_BASE}/predict`, {
+              method: "POST",
+              body: formData,
+            });
+
+            if (!res.ok) {
+              const detail = await safeReadJson(res);
+              throw new Error(detail?.detail || `Lỗi ${res.status}`);
+            }
+
+            const data = await res.json();
+            predClass.textContent = `${data.className} (class ${data.classIndex})`;
+            predConf.textContent = `${(data.confidence * 100).toFixed(2)}%`;
+            predictStatus.textContent = "✅ Dự đoán thành công";
+            predictResult.classList.remove("hidden");
+          } catch (err) {
+            predictStatus.textContent = `❌ Lỗi dự đoán: ${err.message}`;
+            predictResult.classList.add("hidden");
+          }
+        }, "image/png");
+      }
+
+      async function safeReadJson(res) {
+        try {
+          return await res.json();
+        } catch (_) {
+          return null;
+        }
+      }
+    </script>
+  </body>
+</html>
